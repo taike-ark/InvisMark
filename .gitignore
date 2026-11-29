@@ -1,4 +1,4 @@
-﻿# 隐迹 InvisMark · Python
+# 隐迹 InvisMark · Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -21,6 +21,11 @@ demo_run/
 *.db-shm
 *.evidence.zip
 _lab/
+_verify/
+.tmptest/
+
+# PyInstaller 在仓库根目录生成的 spec 副本（正式 spec 在 packaging/）
+/*.spec
 
 # 桌面/移动端生成物
 apps/mobile/build/

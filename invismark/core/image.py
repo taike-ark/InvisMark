@@ -175,9 +175,13 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _box_mean(img: np.ndarray, win: int) -> np.ndarray:
-    """可分离滑动窗口均值（cumsum 实现，边缘按有效像素数归一）。"""
+    """可分离滑动窗口均值（cumsum 实现，边缘按有效像素数归一）。
+
+    必须用 float64：float32 的 cumsum 在 2400px 宽图上累加到 1.5e8 量级会丢精度，
+    导致 SSIM 结果随 numpy 版本/规模剧烈波动（同一张图曾测出 0.78 与 0.97 两个值）。
+    """
+    img = np.asarray(img, dtype=np.float64)
     pad = win // 2
-    h, w = img.shape
     p = np.pad(img, ((pad, pad), (pad, pad)), mode="reflect")
     c = np.cumsum(np.cumsum(p, axis=0), axis=1)
     c = np.pad(c, ((1, 0), (1, 0)), mode="constant")
@@ -192,15 +196,15 @@ def _box_mean(img: np.ndarray, win: int) -> np.ndarray:
 
 def ssim(a: np.ndarray, b: np.ndarray, win: int = 8) -> float:
     """全局 SSIM（灰度、均匀窗口，工程用近似值）。"""
-    x = to_gray(a) if a.ndim == 3 else a.astype(np.float32)
-    y = to_gray(b) if b.ndim == 3 else b.astype(np.float32)
+    x = (to_gray(a) if a.ndim == 3 else np.asarray(a)).astype(np.float64)
+    y = (to_gray(b) if b.ndim == 3 else np.asarray(b)).astype(np.float64)
     c1 = (0.01 * 255) ** 2
     c2 = (0.03 * 255) ** 2
     mu_x = _box_mean(x, win)
     mu_y = _box_mean(y, win)
-    sigma_x = _box_mean(x * x, win) - mu_x * mu_x
-    sigma_y = _box_mean(y * y, win) - mu_y * mu_y
+    sigma_x = np.maximum(_box_mean(x * x, win) - mu_x * mu_x, 0.0)
+    sigma_y = np.maximum(_box_mean(y * y, win) - mu_y * mu_y, 0.0)
     sigma_xy = _box_mean(x * y, win) - mu_x * mu_y
     num = (2 * mu_x * mu_y + c1) * (2 * sigma_xy + c2)
     den = (mu_x * mu_x + mu_y * mu_y + c1) * (sigma_x + sigma_y + c2)
-    return float(min(1.0, np.mean(num / den)))
+    return float(np.clip(np.mean(num / den), 0.0, 1.0))

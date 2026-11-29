@@ -328,7 +328,17 @@ def _base_dims(h: int, w: int, base_long_edge: int, level: int) -> tuple[int, in
 def _demodulate(
     y: np.ndarray, base_long_edge: int, n_bits: int, seed: int, level: int = 0
 ) -> tuple[np.ndarray, int]:
-    """返回 (每比特相关性得分, 参与统计的块数)。"""
+    """返回 (每比特相关性得分, 参与统计的块数)。
+
+    关键：相关必须在**归一化 AC 系数** c = C(1,1)/‖AC‖ 上做，而不是在绝对系数上做。
+    嵌入侧注入的是 ΔC = α·‖AC‖（幅度随纹理能量走），等价于在 c 空间注入 α 的常量，
+    因此检波器也必须在 c 空间相关，才能把「纹理强度」这个乘性混淆因子除掉。
+
+    历史 bug（2026-11-16）：这里原本对 coef[:,1,1] 绝对系数做相关。合成图（平滑渐变）
+    的绝对系数本身很小，测不出来；但在真实照片/文字截图上，内容偏置（中频能量既有正偏、
+    又随纹理放大）远大于注入幅度，位 BER 直接 14%~27%，RS(64,24) 无论怎么纠都失败，
+    表现就是「图能嵌入、但验不出追溯码」。换成归一化相关后同一批图片 BER 降到 0%。
+    """
     h, w = y.shape
     base_h, base_w = _base_dims(h, w, base_long_edge, level)
     y_base = np.clip(imageio.resize(y, base_h, base_w).astype(np.float64), 0, 255)
@@ -336,31 +346,29 @@ def _demodulate(
     bands = _analyze(y_base, lvl)
     blocks = _to_blocks(bands[-1][0])
     coef = _dct_blocks(blocks)
-    _c, energy = _carrier(coef)
+    c, energy = _carrier(coef)
     n = blocks.shape[0]
     k = n // n_bits
     if k < 1:
         return np.zeros(n_bits), 0
     n_used = n_bits * k
     signs = _spread_signs(seed, n_used)
-    e = energy[:n_used]
-    # 匹配滤波：水印以绝对幅度注入中频系数，直接对绝对系数做相关（增益不变量，缩放/对比度
-    # 变化只会等比缩放，不改变相关符号）。
-    amp = coef[:n_used, 1, 1].copy()
-    ok = e > MIN_AC_ENERGY
-    if ok.any():
-        amp = amp - float(np.mean(amp[ok]))              # 去掉内容自带的中频偏置
+    # 纯色/平坦块的能量极小，c 会被噪声放大成 ±1 的假信号；这类块只做门限剔除，
+    # 不给它投票（它们本来也几乎载不动信息）。
+    valid = energy[:n_used] > MIN_AC_ENERGY
+    v = c[:n_used].copy()
+    if valid.any():
+        v = v - float(np.mean(v[valid]))                 # 去掉内容自带的归一化中频偏置
     # 再按比特组去一次偏置：文字/条纹类图像的偏置是空间局部的，全局均值去不干净
     idx = np.arange(n_used) % n_bits
     bit_sum = np.zeros(n_bits)
     bit_cnt = np.zeros(n_bits)
-    np.add.at(bit_sum, idx, amp)
-    np.add.at(bit_cnt, idx, 1.0)
-    amp = amp - (bit_sum / np.maximum(bit_cnt, 1.0))[idx]
-    weighted = amp * signs
+    np.add.at(bit_sum, idx, np.where(valid, v, 0.0))
+    np.add.at(bit_cnt, idx, valid.astype(np.float64))
+    v = np.where(valid, v - (bit_sum / np.maximum(bit_cnt, 1.0))[idx], 0.0)
     score = np.zeros(n_bits)
-    np.add.at(score, np.arange(n_used) % n_bits, weighted)
-    return score, int(ok.sum())
+    np.add.at(score, idx, v * signs)
+    return score, int(valid.sum())
 
 
 def _decode_scores(score: np.ndarray, blocks_used: int, seed: int) -> ExtractResult:

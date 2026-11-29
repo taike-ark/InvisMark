@@ -1,5 +1,6 @@
-# 运行时唯一必需依赖
+# 运行时依赖
 numpy>=1.24
 
-# 可选：JPEG / WebP / HEIC 的读写
-# pillow>=10.0
+# 图片编解码：PNG 走内置纯 Python 实现；JPEG / WebP / HEIC 必须靠 Pillow。
+# 用户照片 99% 是 JPEG，因此它是**必需**依赖，不是可选项。
+pillow>=10.0

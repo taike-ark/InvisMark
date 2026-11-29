@@ -11,10 +11,11 @@ requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [{ name = "InvisMark contributors" }]
 keywords = ["watermark", "blind-watermark", "forensics", "copyright", "image"]
-dependencies = ["numpy>=1.24"]
+dependencies = ["numpy>=1.24", "pillow>=10.0"]
 
 [project.optional-dependencies]
-# JPEG / WebP / HEIC 的读写需要 Pillow；PNG 与算法本身零第三方依赖。
+# 兼容旧写法：`pip install invismark[pillow]` 仍然可用；Pillow 已是核心依赖，
+# 因为用户照片几乎都是 JPEG，没有它等于只能处理 PNG。
 pillow = ["pillow>=10.0"]
 dev = []
 

@@ -1,6 +1,43 @@
-﻿# 更新日志
+# 更新日志
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [0.1.1] - 2026-11-29
+
+### 修复（「图能嵌入，但验不出追溯码」三根因）
+
+- **检波器在绝对 DCT 系数空间做相关**（`core/pipeline.py::_demodulate`）：
+  嵌入侧注入 `ΔC = α·‖AC‖`，即信号在**归一化**空间；检波却对绝对系数 `C(1,1)` 做相关。
+  合成平滑渐变图的绝对系数本就很小，CI 测不出来；真实照片/截图的内容偏置远大于注入幅度，
+  位 BER 高达 **14%~27%**，RS(64,24) 必定失败。
+  改为对 `c = C(1,1)/‖AC‖` 做相关（能量门限 + 两级偏置消除）后，同一批图片 BER **0.0%**。
+- **PNG 解码器 Paeth/Average 分支 uint8 回绕**（`core/png.py`）：`int + np.uint8` 在 NumPy 里
+  按 8 位回绕，预测值算错，用 Pillow/Photoshop/截图工具重存过的 PNG 解码后 **47% 像素是垃圾**。
+  改为先转 Python int 再运算；现在 libpng 五种滤镜全部无损。
+- **SSIM 用 float32 累加溢出**（`core/image.py`）：2400px 宽图 cumsum 到 1.5e8 量级丢精度，
+  同一张图会测出 0.78 与 0.97 两个值；改 float64 + 方差钳零，画质报告恢复可信。
+
+### 变更
+
+- **Pillow 提升为核心依赖**：JPEG/WebP/HEIC 是用户主力输入，缺它等于只能吃 PNG。
+- 单元测试 74 → 75：新增文档类/条纹/非等比几何三种真实形态回归 + PNG 五种滤镜回归。
+- 新增探针脚本：`scripts/real_image_check.py`（真实图片 × 七种攻击）、`scripts/probe_normalized.py`
+  （绝对 vs 归一化检波 BER 对比）、`scripts/probe_png_filters.py`（外部 PNG 滤镜无损）、
+  `scripts/probe_doclike.py`（文档类图像的基准分辨率余量）、`scripts/diag_bitber.py`（逐比特 BER 归因）。
+
+### 实测（真实图片，基准 2400，α=0.6）
+
+| 场景 | 海报 756×2622 | 架构图 1900×1210 | 页面截图 1488×2102 |
+|---|---|---|---|
+| 原始 PNG | ✅ 0 纠错 | ✅ 0 纠错 | ✅ 0 纠错 |
+| JPEG q95 4:4:4 | ✅ 0 | ✅ 0 | ✅ 0 |
+| JPEG q85 4:2:0 | ✅ 6 | ✅ 0 | ✅ 3 |
+| JPEG q75 4:2:0 | ✅ 16 | ✅ 14 | ❌ |
+| 缩小 0.5× | ✅ 0 | ✅ 0 | ✅ 0 |
+| 长边 1280 PNG | ✅ 2 | ✅ 0 | ✅ 0 |
+| 长边 1280 JPEG q85 | ❌ | ✅ 1 | ❌ |
+
+画质：PSNR 45.4–49.9 dB，SSIM 0.994–0.997。
 
 ## [0.1.0] - 2026-11-15
 

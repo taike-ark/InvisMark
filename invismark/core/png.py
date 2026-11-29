@@ -62,17 +62,19 @@ def _unfilter(raw: bytes, width: int, height: int, bpp: int, stride: int) -> np.
             row = arr.astype(np.uint8)
         else:  # Average(3) / Paeth(4)：非线性预测，逐字节回放
             cur = bytearray(stride)
+            # 注意：必须把 numpy 标量转成 Python int 再算。prev 是 uint8 数组，
+            # `int + np.uint8` 在 NumPy 里会按 uint8 回绕（历史上这里静默把
+            # 47% 的像素解码成垃圾，表现为「外部工具重存的 PNG 验不出水印」）。
             if ftype == 3:
                 for i in range(stride):
-                    left = cur[i - bpp] if i >= bpp else 0
-                    up = prev[i]
-                    cur[i] = (line[i] + ((left + up) >> 1)) & 0xFF
+                    left = int(cur[i - bpp]) if i >= bpp else 0
+                    up = int(prev[i])
+                    cur[i] = (int(line[i]) + ((left + up) >> 1)) & 0xFF
             elif ftype == 4:
-                up_left = 0
                 for i in range(stride):
-                    left = cur[i - bpp] if i >= bpp else 0
-                    up = prev[i]
-                    up_left = prev[i - bpp] if i >= bpp else 0
+                    left = int(cur[i - bpp]) if i >= bpp else 0
+                    up = int(prev[i])
+                    up_left = int(prev[i - bpp]) if i >= bpp else 0
                     p = left + up - up_left
                     pa, pb, pc = abs(p - left), abs(p - up), abs(p - up_left)
                     if pa <= pb and pa <= pc:
@@ -81,7 +83,7 @@ def _unfilter(raw: bytes, width: int, height: int, bpp: int, stride: int) -> np.
                         pred = up
                     else:
                         pred = up_left
-                    cur[i] = (line[i] + pred) & 0xFF
+                    cur[i] = (int(line[i]) + pred) & 0xFF
             else:
                 raise PNGError(f"unknown PNG filter type {ftype}")
             row = np.frombuffer(bytes(cur), dtype=np.uint8)
