@@ -88,7 +88,7 @@ def build_desktop(*, skip_dotnet: bool = False) -> Path:
 # ------------------------------------------------------------------ 移动端
 
 
-def build_mobile(*, gradle_offline: bool = False) -> Path:
+def build_mobile(*, gradle_offline: bool = False, gradle_dist_zip: str | None = None) -> Path:
     ver = version()
     mobile = ROOT / "apps" / "mobile"
     out = DIST / f"mobile-{ver}"
@@ -103,47 +103,58 @@ def build_mobile(*, gradle_offline: bool = False) -> Path:
     env["CI"] = "true"
 
     gradlew = mobile / "android" / "gradlew"
-    backup = gradlew.with_suffix(".bak")
+    gradlew_bat = mobile / "android" / "gradlew.bat"
+    backups: list[tuple[Path, Path]] = []
     wrapper = mobile / "android" / "gradle" / "wrapper" / "gradle-wrapper.properties"
     wrapper_backup = wrapper.with_suffix(".bak")
-    patched = False
     patched_wrapper = False
+
     if gradle_offline:
-        zip_path = os.environ.get("GRADLE_DIST_ZIP", r"F:\gonzuoqu\_tools\gradle-dist\gradle-9.5.0-all.zip")
-        if not Path(zip_path).exists():
-            raise SystemExit(f"离线构建需要本地 Gradle 发行包：{zip_path}（可用 GRADLE_DIST_ZIP 指定）")
-        print(f"== Gradle 离线模式：本地发行包 {zip_path} ==")
-        if gradlew.exists():
-            shutil.copy2(gradlew, backup)
-            text = gradlew.read_text(encoding="utf-8", errors="replace")
-            gradlew.write_text(
-                text.replace('GradleWrapperMain "$@"', 'GradleWrapperMain "$@" --offline'),
-                encoding="utf-8",
-            )
-            patched = True
-        if wrapper.exists():
-            shutil.copy2(wrapper, wrapper_backup)
-            url = "file\\:/" + zip_path.replace("\\", "/")
-            lines = [
-                "distributionUrl=" + url if ln.startswith("distributionUrl=") else ln
-                for ln in wrapper.read_text(encoding="utf-8").splitlines()
-            ]
-            wrapper.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            patched_wrapper = True
+        print("== Gradle 离线：给 gradlew / gradlew.bat 注入 --offline ==")
+        # 注意：Windows 上 flutter 调的是 gradlew.bat，两个都要打，否则 --offline 不生效
+        for script, marker in (
+            (gradlew, 'GradleWrapperMain "$@"'),
+            (gradlew_bat, "GradleWrapperMain %CMD_LINE_ARGS%"),
+        ):
+            if not script.exists():
+                continue
+            bak = script.with_suffix(script.suffix + ".bak")
+            shutil.copy2(script, bak)
+            backups.append((script, bak))
+            text = script.read_text(encoding="utf-8", errors="replace")
+            if marker in text:
+                script.write_text(text.replace(marker, marker + " --offline"), encoding="utf-8")
+            else:
+                print(f"!! 未找到注入点：{script.name}")
+
+    if gradle_dist_zip:
+        zip_path = Path(gradle_dist_zip)
+        if not zip_path.exists():
+            raise SystemExit(f"Gradle 发行包不存在：{zip_path}")
+        print(f"== Gradle 发行包改用本地文件：{zip_path} ==")
+        shutil.copy2(wrapper, wrapper_backup)
+        url = "file\\:/" + str(zip_path).replace("\\", "/")
+        lines = [
+            "distributionUrl=" + url if ln.startswith("distributionUrl=") else ln
+            for ln in wrapper.read_text(encoding="utf-8").splitlines()
+        ]
+        wrapper.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        patched_wrapper = True
 
     try:
         print("\n== flutter build apk --release ==")
         run([r"F:\gonzuoqu\_tools\flutter\bin\flutter.bat", "build", "apk", "--release"],
             cwd=mobile, env=env)
     finally:
-        if patched and backup.exists():
-            shutil.copy2(backup, gradlew)
-            backup.unlink()
+        for script, bak in backups:
+            if bak.exists():
+                shutil.copy2(bak, script)
+                bak.unlink()
         if patched_wrapper and wrapper_backup.exists():
             shutil.copy2(wrapper_backup, wrapper)
             wrapper_backup.unlink()
-        if patched or patched_wrapper:
-            print("== 已还原 gradlew / gradle-wrapper.properties ==")
+        if backups or patched_wrapper:
+            print("== 已还原 gradlew / gradlew.bat / gradle-wrapper.properties ==")
 
     apk = mobile / "build" / "app" / "outputs" / "flutter-apk" / "app-release.apk"
     if not apk.exists():
@@ -166,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("target", choices=["desktop", "mobile", "contract", "all"])
     ap.add_argument("--skip-dotnet", action="store_true", help="不重新发布 .NET 桌面外壳")
     ap.add_argument("--gradle-offline", action="store_true", help="无外网时用本地 Gradle 缓存构建")
+    ap.add_argument("--gradle-dist-zip", help="Gradle 发行包本地 zip（wrapper 不联网下载）")
     ns = ap.parse_args(argv)
 
     if ns.target in ("contract", "all"):
@@ -173,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     if ns.target in ("desktop", "all"):
         build_desktop(skip_dotnet=ns.skip_dotnet)
     if ns.target in ("mobile", "all"):
-        build_mobile(gradle_offline=ns.gradle_offline)
+        build_mobile(gradle_offline=ns.gradle_offline, gradle_dist_zip=ns.gradle_dist_zip)
     return 0
 
 
