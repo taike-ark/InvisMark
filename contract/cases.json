@@ -9,7 +9,7 @@
       "base_long_edge": 1200,
       "src": "images/doc.src.png",
       "wm": "images/doc.wm.png",
-      "trace_id": "01362B6A71000700377CE900000000C4C3B4000000000000",
+      "trace_id": "01362B6A71000700377D00000000002A5BC20B0000000000",
       "psnr": 52.01,
       "corrected_bytes": 0
     },
@@ -20,7 +20,7 @@
       "base_long_edge": 1200,
       "src": "images/photo.src.png",
       "wm": "images/photo.wm.png",
-      "trace_id": "01362B6A71000700377CE900000000C4C3B4000000000000",
+      "trace_id": "01362B6A71000700377D00000000002A5BC20B0000000000",
       "psnr": 50.86,
       "corrected_bytes": 0
     },
@@ -31,8 +31,8 @@
       "base_long_edge": 1200,
       "src": "images/ui.src.png",
       "wm": "images/ui.wm.png",
-      "trace_id": "01362B6A71000700377CE900000000C4C3B4000000000000",
-      "psnr": 55.25,
+      "trace_id": "01362B6A71000700377D00000000002A5BC20B0000000000",
+      "psnr": 55.26,
       "corrected_bytes": 0
     }
   ]

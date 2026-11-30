@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,8 @@ from invismark.core import pattern, pipeline, trace  # noqa: E402
 OUT = ROOT / "contract"
 SEED = 20260115
 BASE = 1200
+# 固定嵌入时刻（UTC）：让夹具生成完全确定，CI 才能校验「可复现」
+FIXED_EMBED_AT = datetime(2026, 11, 30, 8, 0, tzinfo=timezone.utc)
 M63 = (1 << 63) - 1
 FNV_OFFSET = 0xCBF29CE484222325 & M63
 FNV_PRIME = 0x100000001B3
@@ -150,7 +153,15 @@ CASES = [
 ]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="生成跨端契约夹具")
+    ap.add_argument("--out", default=str(ROOT / "contract"), help="输出目录（默认 contract/）")
+    ns = ap.parse_args(argv)
+    global OUT
+    OUT = Path(ns.out).resolve()
+
     (OUT / "images").mkdir(parents=True, exist_ok=True)
     (OUT / "pattern_vectors.json").write_text(
         json.dumps(pattern_vectors(), ensure_ascii=False, indent=2), encoding="utf-8"
@@ -159,7 +170,9 @@ def main() -> int:
     cases = []
     for spec in CASES:
         src = spec["image"]()
-        code = trace.TraceCode.new("F13241", 7)
+        # 固定嵌入时刻：追溯码里带分钟级时间戳，用 now() 会让每次生成的夹具都不同，
+        # 「夹具可复现」这条 CI 检查就永远红。时间本身不参与算法，固定即可。
+        code = trace.TraceCode.new("F13241", 7, embedded_at=FIXED_EMBED_AT)
         res = pipeline.embed(src, code, SEED, base_long_edge=BASE)
 
         src_path = OUT / "images" / f"{spec['name']}.src.png"
