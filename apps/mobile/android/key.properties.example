@@ -1,0 +1,12 @@
+# 正式签名配置模板
+#
+# 复制为 android/key.properties 并填入真实值（该文件已被 .gitignore 忽略，不会入库）。
+# keystore 文件本身放在仓库之外，例如 F:/gonzuoqu/_signing/invismark/invismark-release.keystore
+#
+# 注意：这是 Java properties 文件，Windows 路径请用正斜杠或双反斜杠。
+# 缺失此文件时，release 构建会自动回落到调试签名（CI 与全新克隆仍能出包）。
+
+storeFile=F:/path/to/invismark-release.keystore
+storePassword=CHANGE_ME
+keyAlias=invismark
+keyPassword=CHANGE_ME

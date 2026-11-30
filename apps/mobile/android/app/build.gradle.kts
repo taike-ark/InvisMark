@@ -1,8 +1,21 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// 正式签名：配置在 android/key.properties（仓库外密钥的绝对路径 + 口令），该文件被 gitignore。
+// 缺失时自动回落到调试签名，保证 CI / 新克隆的仓库仍能出包。
+val keystorePropsFile = rootProject.file("key.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        FileInputStream(keystorePropsFile).use { load(it) }
+    }
+}
+val hasReleaseKey = keystorePropsFile.exists() && keystoreProps.getProperty("storeFile")?.let { file(it).exists() } == true
 
 android {
     namespace = "com.invismark.invismark_mobile"
@@ -18,6 +31,14 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
             storeType = "JKS"
+        }
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
         }
     }
 
@@ -43,9 +64,10 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // 有正式密钥就用正式签名，否则回落调试签名（CI / 新克隆仍可出包）
+            signingConfig =
+                if (hasReleaseKey) signingConfigs.getByName("release")
+                else signingConfigs.getByName("debug")
             // 关闭 R8 收缩：Flutter 引擎对 com.getkeepsafe.relinker.* 是可选引用，
             // R8 full mode 会把它当「缺类」直接失败；本 App 没有体量压力，关掉更稳。
             isMinifyEnabled = false
