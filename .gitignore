@@ -44,3 +44,6 @@ Thumbs.db
 desktop-*/bin/
 desktop-*/obj/
 desktop-*/*.user
+
+# tools/build.py 的临时备份（构建结束自动还原）
+*.bak

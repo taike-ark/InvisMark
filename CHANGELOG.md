@@ -2,6 +2,41 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0] - 2026-11-30
+
+> 主题：**两端互认**。0.1.x 的手机端与服务端各用一套随机源，跨端溯源实际不可用；本版把
+> 码图案收进唯一契约，并补上双向回归。
+
+### 新增
+
+- **`invismark/core/pattern.py` + `apps/mobile/lib/core/pattern.dart`**：码图案唯一随机源
+  （splitmix64 + Fisher–Yates，63 位掩码），逐位一致。
+- **`contract/`**：跨端金标准夹具（图案 FNV-1a 64 校验 + 三种真实形态的 Python 成图）。
+- **双向契约测试**：Dart 解 Python 成图（`apps/mobile/test/contract_test.dart`）、
+  Python 解 Dart 成图（`tests/test_contract.py`）、图案向量两侧对表。
+- **`VERSION` 单源 + `tools/sync_version.py`**：版本号不再散落在 5 处。
+- **`tools/build.py`**：统一构建入口（desktop / mobile / contract / all），支持离线 Gradle。
+- **`tools/make_contract.py`**：夹具生成器（自检 embedding→extraction）。
+- **`docs/CONTEXT.md`**：领域词汇、六条不变量、常见误解。
+
+### 重构
+
+- 移动端 `WatermarkEngine` 不再自带 PRNG 与扩频实现，统一走 `PatternCodec`。
+- 提取路径拆成 `_features`（一次变换）+ `_score_with_signs`（按版本重算相关），
+  使「v2 失败回退 v1」只多付一次相关成本，不重跑 DWT/DCT。
+- 删除 `dist/` 下 20 个一次性发布脚本与历史构建壳，改由 `tools/build.py` 统一产出。
+
+### 修复
+
+- **移动端检波器与 0.1.1 的服务端修复对齐**：改用归一化 AC 系数 + 能量门限 + 两级去偏置。
+- **移动端 PNG Paeth 解码**：`|p|` 误当 `|p-a|`，外部工具重存的 PNG 会解错整行。
+- `ExtractResult` 增加 `pattern_version`，便于判断「存量图片走的是老图案」。
+
+### 兼容性
+
+- 新嵌入一律使用 **图案 v2**；v1（numpy PCG64）仅保留在提取侧，0.1.x 生成的图仍可验证。
+- 0.1.x 的 APK 与本版之间**互不可解**（这是本版修正的目标）。
+
 ## [0.1.1] - 2026-11-29
 
 ### 修复（「图能嵌入，但验不出追溯码」三根因）

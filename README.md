@@ -126,25 +126,62 @@ python -m invismark demo --out demo
 
 ```
 InvisMark/
-├─ invismark/            ← 零第三方依赖的 Python 包（算法 + 服务 + CLI + API + 桌面端）
-│  ├─ core/              ← pipeline / rs / trace / png / image / gf256
+├─ VERSION               ← 版本唯一真值（tools/sync_version.py 同步到各处）
+├─ invismark/            ← Python 包（算法 + 服务 + CLI + API + 桌面端）
+│  ├─ core/              ← pattern（码图案契约）/ pipeline / rs / trace / png / image / gf256
 │  ├─ api/               ← stdlib http.server 的 REST 服务
 │  ├─ desktop/           ← Tkinter 桌面端（本地离线）
 │  ├─ service.py store.py evidence.py config.py cli.py
-├─ apps/mobile/          ← Flutter 双端脚手架（液态玻璃，见 design/ 概念稿）
-├─ docs/                 ← 项目说明书、UI 规范、架构、API、路线图
+├─ apps/mobile/          ← Flutter 双端（液态玻璃）；lib/core/ 是与 Python 同构的离线算法
+├─ contract/             ← **跨端契约夹具**：图案金标准 + Python 嵌入的成图（两端测试共用）
+├─ tools/                ← build.py（统一打包）/ make_contract.py / sync_version.py
+├─ packaging/            ← PyInstaller spec 与入口脚本（可复现构建）
+├─ docs/                 ← CONTEXT（领域词汇）/ 项目说明书 / UI 规范 / 架构 / API
 ├─ design/               ← 液态玻璃视觉概念稿（浏览器直接打开）
-├─ tests/                ← 75 个 unittest（零 pytest 依赖，含真实形态与 PNG 滤镜回归）
+├─ tests/                ← unittest（含真实形态、PNG 滤镜、跨端契约回归）
 ├─ scripts/              ← 鲁棒性矩阵跑批、真实图片复核、检波器/PNG 诊断探针
 ├─ deploy/               ← Dockerfile / docker-compose
 └─ .github/workflows/    ← CI
 ```
+
+## 跨端一致性契约（本项目最贵的一条教训）
+
+算法在 Python（服务端/桌面）和 Dart（手机离线）各有一份实现。曾经两端的**随机源不同**
+（numpy PCG64 vs splitmix64），图案只在自己那一侧成立——**手机嵌入的图，电脑验不出**；
+而且 Dart 检波器还停在「绝对 DCT 系数相关」，真实照片上位误码 14%~27%。
+
+现在的做法：
+
+| 机制 | 内容 |
+|---|---|
+| 唯一随机源 | `invismark/core/pattern.py` ↔ `apps/mobile/lib/core/pattern.dart`，splitmix64 + Fisher–Yates，逐位一致 |
+| 金标准 | `contract/pattern_vectors.json`（FNV-1a 64 校验）、`contract/images/*.wm.png`（Python 嵌入的成图） |
+| 双向验证 | Dart 测试解 Python 成图；Python 测试解 Dart 落盘的成图（`apps/mobile/build/contract_dart/`） |
+| 版本闸门 | 改图案必须同时升 `pattern.PATTERN_VERSION`；v1 老图案仅保留**提取**兼容 |
+
+跑法：`python tools/build.py contract` 重新生成夹具 → Python 与 Flutter 两侧测试都必须绿。
+
 
 ## 依赖面
 
 运行时只需要 **numpy + Pillow**。PNG 编解码、Reed–Solomon、HTTP 服务、SQLite、桌面 GUI 全部走 Python 标准库——
 私有化/内网/断网机器装不上别的包也能跑。Pillow 只用来读写 JPEG/WebP/HEIC，但用户照片 99% 是 JPEG，
 所以它是必需项：**打包桌面端时漏装 Pillow，等于只能打开 PNG**。
+
+## 构建（统一入口）
+
+```bash
+python tools/sync_version.py          # VERSION -> 各处版本号（--check 供 CI 校验）
+python tools/build.py contract        # 重新生成跨端契约夹具
+python tools/build.py desktop         # PyInstaller(GUI/CLI) + onefile 后端 + WPF 桌面端
+python tools/build.py mobile          # Flutter release APK
+python tools/build.py all             # 全量
+python tools/build.py mobile --gradle-offline   # 无外网：用本地 Gradle 发行包 + 缓存依赖
+```
+
+产物统一落在 `dist/<version>/`。Gradle 离线模式会临时改写 `gradlew` 与
+`gradle-wrapper.properties`（指向本地 `gradle-dist/*.zip`），构建结束自动还原。
+
 
 ## 三种用法
 

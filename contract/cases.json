@@ -1,0 +1,39 @@
+{
+  "pattern_version": 2,
+  "generated_by": "tools/make_contract.py",
+  "cases": [
+    {
+      "name": "doc",
+      "note": "白底黑字文档（平坦高光 + 硬边缘）",
+      "seed": 20260115,
+      "base_long_edge": 1200,
+      "src": "images/doc.src.png",
+      "wm": "images/doc.wm.png",
+      "trace_id": "01362B6A71000700377CE900000000C4C3B4000000000000",
+      "psnr": 52.01,
+      "corrected_bytes": 0
+    },
+    {
+      "name": "photo",
+      "note": "类照片（渐变 + 光斑 + 噪声）",
+      "seed": 20260115,
+      "base_long_edge": 1200,
+      "src": "images/photo.src.png",
+      "wm": "images/photo.wm.png",
+      "trace_id": "01362B6A71000700377CE900000000C4C3B4000000000000",
+      "psnr": 50.86,
+      "corrected_bytes": 0
+    },
+    {
+      "name": "ui",
+      "note": "浅色 UI 截图（卡片 + 文字行）",
+      "seed": 20260115,
+      "base_long_edge": 1200,
+      "src": "images/ui.src.png",
+      "wm": "images/ui.wm.png",
+      "trace_id": "01362B6A71000700377CE900000000C4C3B4000000000000",
+      "psnr": 55.25,
+      "corrected_bytes": 0
+    }
+  ]
+}

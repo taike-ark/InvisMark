@@ -1,7 +1,7 @@
 name: invismark_mobile
 description: "隐迹 InvisMark 移动端（液态玻璃 UI 脚手架，零第三方依赖）"
 publish_to: "none"
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.5.0

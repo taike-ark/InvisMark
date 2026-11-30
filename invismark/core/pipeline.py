@@ -31,7 +31,7 @@ from typing import Iterable
 import numpy as np
 
 from . import image as imageio
-from . import rs, trace
+from . import pattern, rs, trace
 
 BASE_LONG_EDGE = 2400
 MIN_LONG_EDGE = 800
@@ -150,31 +150,31 @@ def _bits_to_bytes(bits: np.ndarray) -> bytes:
 
 
 def _rng(seed: int) -> np.random.Generator:
+    """仅 v1（存量图片）兼容路径使用；新代码请走 ``pattern`` 模块。"""
     return np.random.default_rng(int(seed) & 0xFFFFFFFFFFFFFFFF)
 
 
-def _scramble_order(seed: int) -> np.ndarray:
-    return _rng(seed ^ 0x5EED5EED).permutation(BITS_PER_CODEWORD)
+def _scramble_order(seed: int, version: int = pattern.PATTERN_VERSION) -> np.ndarray:
+    if version >= 2:
+        return pattern.scramble_order(seed)
+    return pattern.legacy_scramble_order(seed)
 
 
-def _spread_signs(seed: int, n: int) -> np.ndarray:
+def _spread_signs(
+    seed: int, n: int, version: int = pattern.PATTERN_VERSION
+) -> np.ndarray:
     """每个块一个 ±1 扩频符号，返回长度 n（= 512·k）的数组，按 ``块号 % 512`` 归比特。
 
     关键：**每个比特自己的 k 个块内部正负各半**。自然图的中频系数本身有正偏置
     （c̄≈0.4~0.6），若符号不平衡，相关器会把内容偏置误当水印能量，k 小时直接压过信号。
     组内再用种子洗牌，保证不同租户/图片的图案不同。
+
+    图案由 ``pattern`` 模块（splitmix64）生成，与 Dart 端逐位一致；``version=1``
+    走 numpy PCG64 的兼容路径，只用于解开存量图片。
     """
-    k = n // BITS_PER_CODEWORD
-    keep = 2 * (k // 2)                                 # 每比特只用偶数个块，正负严格相等
-    ranks = np.arange(k)
-    base = np.zeros(k)
-    base[: keep // 2] = -1.0
-    base[keep // 2:keep] = 1.0                          # 余下的 rank 权重 0（不参与）
-    signs = np.tile(base, (BITS_PER_CODEWORD, 1))       # (512, k)
-    rng = _rng(seed ^ 0xA11CE)
-    for row in signs:
-        rng.shuffle(row)
-    return signs.T.reshape(-1)                          # 扁平化后 index = b + j*512
+    if version >= 2:
+        return pattern.spread_signs(seed, n)
+    return pattern.legacy_spread_signs(seed, n)
 
 
 # ------------------------------------------------------------------ 结果
@@ -205,6 +205,7 @@ class ExtractResult:
     blocks_used: int = 0
     reason: str = ""
     elapsed_ms: float = 0.0
+    pattern_version: int = pattern.PATTERN_VERSION
 
     @property
     def trace_id(self) -> str | None:
@@ -325,19 +326,13 @@ def _base_dims(h: int, w: int, base_long_edge: int, level: int) -> tuple[int, in
     return imageio.fit_long_edge(h, w, base_long_edge, multiple=8 * factor)
 
 
-def _demodulate(
-    y: np.ndarray, base_long_edge: int, n_bits: int, seed: int, level: int = 0
-) -> tuple[np.ndarray, int]:
-    """返回 (每比特相关性得分, 参与统计的块数)。
+def _features(
+    y: np.ndarray, base_long_edge: int, n_bits: int, level: int = 0
+) -> tuple[np.ndarray, np.ndarray, int] | None:
+    """一次变换抽出检波所需全部特征：**(归一化系数, 块能量, 每比特块数)**。
 
-    关键：相关必须在**归一化 AC 系数** c = C(1,1)/‖AC‖ 上做，而不是在绝对系数上做。
-    嵌入侧注入的是 ΔC = α·‖AC‖（幅度随纹理能量走），等价于在 c 空间注入 α 的常量，
-    因此检波器也必须在 c 空间相关，才能把「纹理强度」这个乘性混淆因子除掉。
-
-    历史 bug（2026-11-16）：这里原本对 coef[:,1,1] 绝对系数做相关。合成图（平滑渐变）
-    的绝对系数本身很小，测不出来；但在真实照片/文字截图上，内容偏置（中频能量既有正偏、
-    又随纹理放大）远大于注入幅度，位 BER 直接 14%~27%，RS(64,24) 无论怎么纠都失败，
-    表现就是「图能嵌入、但验不出追溯码」。换成归一化相关后同一批图片 BER 降到 0%。
+    与图案版本无关（只有置乱顺序与扩频符号依赖版本），所以提取时「先试 v2 再回退 v1」
+    只需重算相关，不必重跑 DWT/DCT——两份图案共用一份变换成本。
     """
     h, w = y.shape
     base_h, base_w = _base_dims(h, w, base_long_edge, level)
@@ -350,17 +345,33 @@ def _demodulate(
     n = blocks.shape[0]
     k = n // n_bits
     if k < 1:
-        return np.zeros(n_bits), 0
+        return None
     n_used = n_bits * k
-    signs = _spread_signs(seed, n_used)
+    return c[:n_used], energy[:n_used], k
+
+
+def _score_with_signs(
+    c: np.ndarray, energy: np.ndarray, n_bits: int, signs: np.ndarray
+) -> tuple[np.ndarray, int]:
+    """归一化 AC 系数与扩频符号做相关，返回 (每比特得分, 有效块数)。
+
+    关键：相关必须在**归一化 AC 系数** c = C(1,1)/‖AC‖ 上做，而不是在绝对系数上做。
+    嵌入侧注入的是 ΔC = α·‖AC‖（幅度随纹理能量走），等价于在 c 空间注入 α 的常量，
+    因此检波器也必须在 c 空间相关，才能把「纹理强度」这个乘性混淆因子除掉。
+
+    历史 bug（2026-11-16）：此处原本对 coef[:,1,1] 绝对系数做相关。合成图（平滑渐变）
+    的绝对系数本身很小，测不出来；但在真实照片/文字截图上，内容偏置远大于注入幅度，
+    位 BER 直接 14%~27%，RS(64,24) 无论怎么纠都失败，表现就是「图能嵌入、但验不出
+    追溯码」。换成归一化相关后同一批图片 BER 降到 0%。
+    """
     # 纯色/平坦块的能量极小，c 会被噪声放大成 ±1 的假信号；这类块只做门限剔除，
     # 不给它投票（它们本来也几乎载不动信息）。
-    valid = energy[:n_used] > MIN_AC_ENERGY
-    v = c[:n_used].copy()
+    valid = energy > MIN_AC_ENERGY
+    v = c.copy()
     if valid.any():
         v = v - float(np.mean(v[valid]))                 # 去掉内容自带的归一化中频偏置
     # 再按比特组去一次偏置：文字/条纹类图像的偏置是空间局部的，全局均值去不干净
-    idx = np.arange(n_used) % n_bits
+    idx = np.arange(c.size) % n_bits
     bit_sum = np.zeros(n_bits)
     bit_cnt = np.zeros(n_bits)
     np.add.at(bit_sum, idx, np.where(valid, v, 0.0))
@@ -371,23 +382,51 @@ def _demodulate(
     return score, int(valid.sum())
 
 
-def _decode_scores(score: np.ndarray, blocks_used: int, seed: int) -> ExtractResult:
+def _demodulate(
+    y: np.ndarray,
+    base_long_edge: int,
+    n_bits: int,
+    seed: int,
+    level: int = 0,
+    version: int = pattern.PATTERN_VERSION,
+) -> tuple[np.ndarray, int]:
+    """返回 (每比特相关性得分, 参与统计的块数)；诊断脚本仍走这个入口。"""
+    feats = _features(y, base_long_edge, n_bits, level)
+    if feats is None:
+        return np.zeros(n_bits), 0
+    c, energy, k = feats
+    signs = _spread_signs(seed, n_bits * k, version)
+    return _score_with_signs(c, energy, n_bits, signs)
+
+
+def _decode_scores(
+    score: np.ndarray,
+    blocks_used: int,
+    seed: int,
+    version: int = pattern.PATTERN_VERSION,
+) -> ExtractResult:
     bits = (score > 0).astype(np.uint8)
-    order = _scramble_order(seed)
+    order = _scramble_order(seed, version)
     raw = np.zeros_like(bits)
     raw[order] = bits                                   # 反置乱
     codeword = _bits_to_bytes(raw)
     dec = rs.decode(codeword)
     if not dec.ok or dec.payload is None:
-        return ExtractResult(False, reason=dec.message or "rs decode failed", ber=dec.ber,
-                             blocks_used=blocks_used)
+        return ExtractResult(
+            False, reason=dec.message or "rs decode failed", ber=dec.ber,
+            blocks_used=blocks_used, pattern_version=version,
+        )
     try:
         code = trace.TraceCode.from_bytes(dec.payload)
     except trace.TraceFormatError as exc:
-        return ExtractResult(False, reason=f"trace check failed: {exc}", ber=dec.ber,
-                             blocks_used=blocks_used)
+        return ExtractResult(
+            False, reason=f"trace check failed: {exc}", ber=dec.ber,
+            blocks_used=blocks_used, pattern_version=version,
+        )
     margin = float(np.min(np.abs(score))) / (float(np.mean(np.abs(score))) or 1.0)
-    confidence = float(np.clip(0.5 * (1.0 - dec.corrected / rs.NSYM) + 0.5 * min(margin, 1.0), 0.0, 1.0))
+    confidence = float(
+        np.clip(0.5 * (1.0 - dec.corrected / rs.NSYM) + 0.5 * min(margin, 1.0), 0.0, 1.0)
+    )
     return ExtractResult(
         found=True,
         trace=code,
@@ -396,6 +435,7 @@ def _decode_scores(score: np.ndarray, blocks_used: int, seed: int) -> ExtractRes
         ber=dec.ber,
         blocks_used=blocks_used,
         reason="ok",
+        pattern_version=version,
     )
 
 
@@ -406,8 +446,13 @@ def extract(
     alpha: float = DEFAULT_ALPHA,
     base_long_edge: int = BASE_LONG_EDGE,
     level: int = 0,
+    allow_legacy: bool = True,
 ) -> ExtractResult:
-    """从图像中提取追溯码；失败时 fail-open 返回 found=False。"""
+    """从图像中提取追溯码；失败时 fail-open 返回 found=False。
+
+    先按当前图案版本（v2，splitmix64）解；不中且 ``allow_legacy`` 时再按 v1（numpy
+    PCG64）解一次，用于兼容 0.1.x 存量图片。变换只算一次，回退只重算相关。
+    """
     import time
 
     t0 = time.perf_counter()
@@ -415,8 +460,19 @@ def extract(
     if rgb.ndim != 3 or rgb.shape[2] != 3:
         raise InvisMarkError("extract expects an (H, W, 3) RGB image")
     y, _cb, _cr = imageio.to_ycbcr(rgb)
-    score, used = _demodulate(y, base_long_edge, BITS_PER_CODEWORD, int(seed), level)
-    res = _decode_scores(score, used, seed)
+    feats = _features(y, base_long_edge, BITS_PER_CODEWORD, level)
+    if feats is None:
+        res = ExtractResult(False, reason="image too small for extraction")
+    else:
+        c, energy, k = feats
+        versions = (pattern.PATTERN_VERSION, 1) if allow_legacy else (pattern.PATTERN_VERSION,)
+        res = ExtractResult(False, reason="not found")
+        for version in versions:
+            signs = _spread_signs(int(seed), BITS_PER_CODEWORD * k, version)
+            score, used = _score_with_signs(c, energy, BITS_PER_CODEWORD, signs)
+            res = _decode_scores(score, used, seed, version)
+            if res.found:
+                break
     res.elapsed_ms = (time.perf_counter() - t0) * 1000.0
     return res
 

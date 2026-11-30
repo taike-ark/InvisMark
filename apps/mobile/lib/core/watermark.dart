@@ -1,8 +1,10 @@
-﻿// 隐迹 InvisMark · SPDX-License-Identifier: Apache-2.0
+// 隐迹 InvisMark · SPDX-License-Identifier: Apache-2.0
 //
 // 移动端离线水印引擎：两级 Haar DWT + 4×4 分块 DCT + 归一化 AC 扩频 + RS(64,24)。
-// 与 Python 参考实现（invismark/core/pipeline.py）算法同构、参数一致；随机数发生器不同，
-// 因此「同一 seed 的码图案」两端不互认——跨端场景请统一用一侧实现。
+// 与 Python 参考实现（invismark/core/pipeline.py）算法同构、参数一致；码图案由共享规范
+// 生成（lib/core/pattern.dart ↔ invismark/core/pattern.py，splitmix64 + Fisher–Yates），
+// 因此「同一 seed」两端互认：手机嵌入的图，桌面/服务端能验出，反之亦然。
+// 跨端一致性由 contract/ 下的金标准夹具守护，两侧测试都必须通过。
 //
 // 为什么要在手机本地跑：独立部署时没有后端可调，嵌入/提取必须在本机完成。
 
@@ -10,6 +12,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'png_codec.dart';
+import 'pattern.dart';
 import 'rs.dart';
 import 'trace_codec.dart';
 
@@ -112,12 +115,12 @@ class WatermarkEngine {
         rawBits[i * 8 + b] = (codeword[i] >> (7 - b)) & 1;
       }
     }
-    final List<int> order = _scrambleOrder(seed);
+    final List<int> order = PatternCodec.scrambleOrder(seed);
     final Uint8List bits = Uint8List(bitsPerCodeword);
     for (int i = 0; i < bitsPerCodeword; i++) {
       bits[i] = rawBits[order[i]];
     }
-    final Int8List signs = _spreadSigns(seed, used, k);
+    final Int8List signs = PatternCodec.spreadSigns(seed, used);
 
     final Float32List dct = _dctMatrix();
     final Float32List coef = Float32List(16);
@@ -212,7 +215,11 @@ class WatermarkEngine {
       return const ExtractOutcome(found: false, reason: '图片过小，块数不足');
     }
     final int used = bitsPerCodeword * k;
-    final Float32List coeffs = Float32List(used);
+    // 归一化 AC 系数 + 能量门限 + 两级去偏置（与 Python 端 _score_with_signs 同构）。
+    // 历史 bug：曾直接对绝对系数 coef[5] 做相关，真实照片上内容偏置压过水印，
+    // 位误码 14%~27%，RS 必然失败——表现为「能嵌入、验不出」。
+    final Float32List carrier = Float32List(used);
+    final Float32List energyOf = Float32List(used);
     final Float32List dct = _dctMatrix();
     final Float32List coef = Float32List(16);
     for (int bi = 0; bi < used; bi++) {
@@ -220,38 +227,53 @@ class WatermarkEngine {
       final int bx = bi % bw;
       final int base = (by * 4) * cw + (bx * 4);
       _blockDctInto(current, base, cw, dct, coef);
-      coeffs[bi] = coef[5];
+      double energy = 0;
+      for (int r = 1; r < 4; r++) {
+        for (int c = 1; c < 4; c++) {
+          final double v = coef[r * 4 + c];
+          energy += v * v;
+        }
+      }
+      energyOf[bi] = energy;
+      carrier[bi] = coef[5] / math.sqrt(energy > 1e-9 ? energy : 1e-9);
     }
 
+    int validCount = 0;
     double sum = 0;
     for (int i = 0; i < used; i++) {
-      sum += coeffs[i];
-    }
-    final double globalMean = sum / used;
-    final Float32List bitSum = Float32List(bitsPerCodeword);
-    final Int32List bitCount = Int32List(bitsPerCodeword);
-    for (int bi = 0; bi < used; bi++) {
-      final int b = bi % bitsPerCodeword;
-      bitSum[b] += coeffs[bi];
-      bitCount[b]++;
-    }
-    for (int b = 0; b < bitsPerCodeword; b++) {
-      if (bitCount[b] > 0) {
-        bitSum[b] /= bitCount[b];
+      if (energyOf[i] > minAcEnergy) {
+        sum += carrier[i];
+        validCount++;
       }
     }
-    final Int8List signs = _spreadSigns(seed, used, k);
-    final Float32List score = Float32List(bitsPerCodeword);
+    final double globalMean = validCount > 0 ? sum / validCount : 0;
+
+    final Float64List bitSum = Float64List(bitsPerCodeword);
+    final Int32List bitCount = Int32List(bitsPerCodeword);
     for (int bi = 0; bi < used; bi++) {
+      if (energyOf[bi] > minAcEnergy) {
+        final int b = bi % bitsPerCodeword;
+        bitSum[b] += carrier[bi] - globalMean;
+        bitCount[b]++;
+      }
+    }
+    for (int b = 0; b < bitsPerCodeword; b++) {
+      if (bitCount[b] > 0) bitSum[b] /= bitCount[b];
+    }
+
+    final Int8List signs = PatternCodec.spreadSigns(seed, used);
+    final Float64List score = Float64List(bitsPerCodeword);
+    for (int bi = 0; bi < used; bi++) {
+      if (energyOf[bi] <= minAcEnergy) continue;
       final int b = bi % bitsPerCodeword;
-      score[b] += (coeffs[bi] - globalMean - bitSum[b]) * signs[bi];
+      score[b] += (carrier[bi] - globalMean - bitSum[b]) * signs[bi];
     }
 
     final Uint8List bits = Uint8List(bitsPerCodeword);
     for (int i = 0; i < bitsPerCodeword; i++) {
       bits[i] = score[i] > 0 ? 1 : 0;
     }
-    final List<int> order = _scrambleOrder(seed);
+    final List<int> order = PatternCodec.scrambleOrder(seed);
     final Uint8List raw = Uint8List(bitsPerCodeword);
     for (int i = 0; i < bitsPerCodeword; i++) {
       raw[order[i]] = bits[i];
@@ -425,49 +447,10 @@ class WatermarkEngine {
   }
 
   // ── 随机数与扩频 ────────────────────────────────────────────
-
-  static List<int> _scrambleOrder(int seed) {
-    final _Rng rng = _Rng(seed ^ 0x5EED5EED);
-    final List<int> order = List<int>.generate(bitsPerCodeword, (int i) => i);
-    for (int i = order.length - 1; i > 0; i--) {
-      final int j = rng.nextInt(i + 1);
-      final int t = order[i];
-      order[i] = order[j];
-      order[j] = t;
-    }
-    return order;
-  }
-
-  static Int8List _spreadSigns(int seed, int used, int k) {
-    final int keep = 2 * (k ~/ 2);
-    final List<int> base = List<int>.filled(k, 0);
-    for (int j = 0; j < keep ~/ 2; j++) {
-      base[j] = -1;
-    }
-    for (int j = keep ~/ 2; j < keep; j++) {
-      base[j] = 1;
-    }
-    final _Rng rng = _Rng(seed ^ 0xA11CE);
-    final Int8List signs = Int8List(used);
-    final List<List<int>> rows = List<List<int>>.generate(bitsPerCodeword, (int b) {
-      return List<int>.from(base);
-    });
-    for (final List<int> r in rows) {
-      for (int i = r.length - 1; i > 0; i--) {
-        final int j = rng.nextInt(i + 1);
-        final int t = r[i];
-        r[i] = r[j];
-        r[j] = t;
-      }
-    }
-    for (int j = 0; j < k; j++) {
-      for (int b = 0; b < bitsPerCodeword; b++) {
-        final int idx = j * bitsPerCodeword + b;
-        if (idx < used) signs[idx] = rows[b][j];
-      }
-    }
-    return signs;
-  }
+  //
+  // 码图案（置乱顺序 + 扩频符号）统一由 lib/core/pattern.dart 生成，
+  // 与 Python 端 invismark/core/pattern.py 逐位一致（splitmix64 规范）。
+  // 这里不再保留本地实现：两端各写一份是本项目最贵的一次重复。
 
   static _Ycc _toYcc(ImageData image) {
     final int n = image.width * image.height;
@@ -573,21 +556,4 @@ class _Bands {
   final Float32List hh;
   final int width;
   final int height;
-}
-
-/// splitmix64：确定、跨平台一致的伪随机源（不依赖 numpy）。
-class _Rng {
-  _Rng(int seed) : _state = seed & 0x7FFFFFFFFFFFFFFF;
-
-  int _state;
-
-  int _next() {
-    _state = (_state + 0x9E3779B97F4A7C15) & 0x7FFFFFFFFFFFFFFF;
-    int z = _state;
-    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & 0x7FFFFFFFFFFFFFFF;
-    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & 0x7FFFFFFFFFFFFFFF;
-    return (z ^ (z >> 31)) & 0x7FFFFFFFFFFFFFFF;
-  }
-
-  int nextInt(int max) => _next() % max;
 }

@@ -110,9 +110,13 @@ class PngCodec {
           case 3:
             value = rawByte + ((left + up) >> 1);
           case 4:
-            final int pa = (left + up - upLeft).abs();
-            final int pb = (up - upLeft).abs();
-            final int pc = (left - up).abs();
+            // PNG 规范的 Paeth：p = a + b - c，取 |p-a| / |p-b| / |p-c| 最小者。
+            // 历史实现错把 |p| 当成 |p-a|，外部工具（libpng 自适应滤镜）写的 PNG
+            // 会解错整行像素。
+            final int p = left + up - upLeft;
+            final int pa = (p - left).abs();
+            final int pb = (p - up).abs();
+            final int pc = (p - upLeft).abs();
             int pr;
             if (pa <= pb && pa <= pc) {
               pr = left;

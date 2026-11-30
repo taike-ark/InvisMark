@@ -14,7 +14,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyTitle>隐迹 InvisMark</AssemblyTitle>
     <Product>隐迹 InvisMark</Product>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <None Remove="Assets\**" />
