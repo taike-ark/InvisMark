@@ -1,15 +1,22 @@
 name: android-apk
 
-# 手动触发：在 GitHub 的机器上构建 Android APK，替换 Release 资产并用 API 的 digest 重建 SHA256SUMS。
-# 之所以放 CI：某些网络环境下本机访问 uploads.github.com 会被拦，而 runner 上传是通的。
+# 手动触发的 Android 打包。
+#
+# 签名策略（两层保险）：
+#   1. 配置了 ANDROID_KEYSTORE_B64 等 Secrets → 用**正式签名**，产物名 InvisMark-<ver>-android.apk；
+#   2. 未配置 → 只用调试签名，产物名强制带 **-devdebug** 后缀，且**拒绝挂到 Release**。
+# 这样就不可能再把调试签名的包误发成正式资产（v0.2.0 出过一次这个风险）。
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to upload to"
+        description: "目标 Release tag（例如 v0.2.0）"
         required: true
-        default: "v0.1.0"
+      publish:
+        description: "把这个 APK 挂到该 Release（仅正式签名包允许）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,8 +24,13 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+
+      - name: 读取版本号
+        id: ver
+        run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
         with:
@@ -35,36 +47,100 @@ jobs:
         working-directory: apps/mobile
         run: flutter pub get
 
+      - name: 配置正式签名（仅当 Secrets 存在）
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=未配置正式签名::本次产出调试签名包（文件名带 -devdebug），不能挂到 Release"
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          cat > apps/mobile/android/key.properties <<EOF
+          storeFile=$RUNNER_TEMP/release.keystore
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "正式签名已启用（alias=$KEY_ALIAS）"
+
       - name: analyze + test
         working-directory: apps/mobile
         run: |
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
 
-      - name: build release apk
+      - name: 构建 release APK
         working-directory: apps/mobile
         run: flutter build apk --release
 
-      - name: replace release asset
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
+      - name: 命名产物
+        id: package
         run: |
-          set -e
-          APK=apps/mobile/build/app/outputs/flutter-apk/app-release.apk
-          cp "$APK" InvisMark-0.1.0-android.apk
-          for name in app-release.apk InvisMark-0.1.0-android.apk; do
-            gh release delete-asset "$TAG" "$name" --yes || true
-          done
-          gh release upload "$TAG" InvisMark-0.1.0-android.apk --clobber
-          sleep 5
+          set -euo pipefail
+          VER="${{ steps.ver.outputs.version }}"
+          SRC="apps/mobile/build/app/outputs/flutter-apk/app-release.apk"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            OUT="InvisMark-$VER-android.apk"
+          else
+            OUT="InvisMark-$VER-android-devdebug.apk"
+          fi
+          cp "$SRC" "$OUT"
+          echo "artifact=$OUT" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
 
-      - name: rebuild sha256sums from asset digests
+      - name: 校验签名（打印签名者与证书指纹）
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs "${{ steps.package.outputs.artifact }}"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            DN="$("$BT/apksigner" verify --print-certs "${{ steps.package.outputs.artifact }}" \
+                  | grep 'certificate DN' | head -1)"
+            echo "$DN"
+            case "$DN" in
+              *CN=InvisMark*) echo "::notice::签名者为正式密钥" ;;
+              *) echo "::error::签名者不是正式密钥：$DN"; exit 1 ;;
+            esac
+          fi
+
+      - name: 上传为 workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: ${{ steps.package.outputs.artifact }}
+          retention-days: 14
+
+      - name: 拒绝把调试签名包挂到 Release
+        if: inputs.publish && steps.signing.outputs.signed != 'true'
+        run: |
+          echo "::error title=拒绝发布::本次是调试签名包（-devdebug）。配置 ANDROID_KEYSTORE_B64 / ANDROID_STORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD 后重跑。"
+          exit 1
+
+      - name: 挂到 Release 并重建 SHA256SUMS
+        if: inputs.publish && steps.signing.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
+          ARTIFACT: ${{ steps.package.outputs.artifact }}
         run: |
-          set -e
+          set -euo pipefail
+          gh release view "$TAG" >/dev/null
+          # 兼容旧命名：先删掉同名与历史命名，避免一个 Release 里躺两个 APK
+          gh release delete-asset "$TAG" "$ARTIFACT" --yes || true
+          for old in app-release.apk "InvisMark-$(tr -d '[:space:]' < VERSION)-android-devdebug.apk"; do
+            gh release delete-asset "$TAG" "$old" --yes || true
+          done
+          gh release upload "$TAG" "$ARTIFACT" --clobber
+          sleep 5
+          # 只把正式资产写进校验和（devdebug 不进 Release，不存在时也不会出现）
           gh api "repos/${{ github.repository }}/releases/tags/${TAG}" \
             --jq '.assets[] | select(.name != "SHA256SUMS.txt") | "\(.digest | sub("sha256:"; ""))  \(.name)"' \
             | sort -k2 > SHA256SUMS.txt

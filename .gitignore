@@ -54,3 +54,7 @@ apps/mobile/android/*.jks
 .signing/
 *.keystore
 !apps/mobile/android/keystore/debug.keystore
+
+# 一次性导出的 Secrets 明文（粘完即删）
+.signing-secrets.txt
+*.secrets.txt

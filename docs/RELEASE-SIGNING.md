@@ -41,7 +41,55 @@ apksigner verify --print-certs apps/mobile/build/app/outputs/flutter-apk/app-rel
 > 丢失 keystore 的后果：**Google Play / 应用商店无法再更新该应用**（签名必须一致），
 > 只能换包名重新发布、用户流失。这条没有补救手段。
 
-## 4. 为什么签名不能换
+## 4. CI 签名（GitHub Actions）
+
+`android-apk.yml` 是手动触发的工作流，签名策略是「两层保险」：
+
+| 条件 | 产物名 | 能否挂到 Release |
+|---|---|---|
+| 配置了 Secrets | `InvisMark-<ver>-android.apk`（正式签名） | ✅ 允许 |
+| 未配置 Secrets | `InvisMark-<ver>-android-devdebug.apk`（调试签名） | ❌ 直接 `exit 1` 拒绝 |
+
+也就是说：**没配密钥的 CI 永远发不出正式资产**，避免「调试包伪装正式包」。
+即使配上密钥，工作流还会校验签名者 DN 必须是 `CN=InvisMark`，否则失败。
+
+### 一次性配置（4 个 Secrets）
+
+1. 本地生成要粘贴的值：
+
+   ```bash
+   python tools/make_signing_secret.py --write .signing-secrets.txt
+   ```
+
+   文件里是 `NAME=VALUE` 四行（含明文口令）。
+
+2. GitHub 仓库 → Settings → Secrets and variables → Actions → **New repository secret**，
+   逐个新建：
+
+   | Secret | 内容 |
+   |---|---|
+   | `ANDROID_KEYSTORE_B64` | keystore 文件的 base64（单行，很长） |
+   | `ANDROID_STORE_PASSWORD` | keystore 口令 |
+   | `ANDROID_KEY_ALIAS` | `invismark` |
+   | `ANDROID_KEY_PASSWORD` | key 口令 |
+
+3. 立刻删除本地 `.signing-secrets.txt`。
+
+### 发版流程
+
+```
+Actions → android-apk → Run workflow
+  tag     = v0.2.0
+  publish = true      # 只有正式签名包才会真正挂上去
+```
+
+产物同时作为 workflow artifact 保留 14 天，便于核对。
+
+> 安全边界：Secrets 一旦写入，能修改 workflow 的人就能把它们打印出来。仓库应开启
+> 分支保护；更严格的做法是把这 4 个值放进 **Environment（如 `release`）** 并要求人工审批，
+> 工作流里用 `environment: release` 引用。
+
+## 5. 为什么签名不能换
 
 Android 要求同一包名的更新包必须由**同一签名**签发，否则系统拒绝安装覆盖。
 所以：
@@ -49,7 +97,7 @@ Android 要求同一包名的更新包必须由**同一签名**签发，否则�
 - `applicationId = com.invismark.invismark_mobile` 一旦对外发布，签名就锁死了；
 - 换机器只是把 keystore 搬过去、改 `key.properties` 的 `storeFile`，**不要重新生成**。
 
-## 5. 曾经踩过的坑（已固化在配置里）
+## 6. 曾经踩过的坑（已固化在配置里）
 
 | 现象 | 原因 | 现在 |
 |---|---|---|
