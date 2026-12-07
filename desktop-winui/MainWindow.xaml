@@ -39,7 +39,10 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
 
-            <Frame x:Name="ContentFrame" />
+            <!-- 内容区：整块玻璃面板（圆角 20），与左导航留出间距，Mica 从缝隙透出 -->
+            <Border Margin="0,8,12,12" Style="{StaticResource ImGlassPanel}">
+                <Frame x:Name="ContentFrame" />
+            </Border>
         </NavigationView>
     </Grid>
 </Window>

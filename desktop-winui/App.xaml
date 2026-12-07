@@ -10,7 +10,9 @@
             </ResourceDictionary.MergedDictionaries>
 
             <!-- 统一间距/圆角，页面里直接引用，避免各页风格漂移 -->
-            <x:Double x:Key="ImCardRadius">12</x:Double>
+            <!-- 圆角尺度与 WPF 端一致：卡片 16 / 面板 20 -->
+            <x:Double x:Key="ImCardRadius">16</x:Double>
+            <x:Double x:Key="ImPanelRadius">20</x:Double>
             <Thickness x:Key="ImPagePadding">32,24,32,32</Thickness>
             <Style x:Key="ImPageTitle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="28" />
@@ -26,12 +28,22 @@
                 <Setter Property="Opacity" Value="0.7" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
+            <!-- 卡片：半透明卡面 + 1px 顶部高光描边（WinUI 没有逐元素背景模糊，
+                 玻璃感来自窗口 Mica 透出 + 这层半透明与描边） -->
             <Style x:Key="ImCard" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="CornerRadius" Value="{StaticResource ImCardRadius}" />
                 <Setter Property="Padding" Value="20" />
+            </Style>
+
+            <!-- 内容面板：整块玻璃，圆角 20（与左导航分隔） -->
+            <Style x:Key="ImGlassPanel" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="{StaticResource ImPanelRadius}" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>
