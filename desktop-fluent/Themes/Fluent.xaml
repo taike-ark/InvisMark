@@ -17,16 +17,38 @@
     <SolidColorBrush x:Key="SuccessBrush" Color="#0F7B0F" />
     <SolidColorBrush x:Key="DangerBrush" Color="#C42B1C" />
 
+    <!-- ── 液态玻璃（对齐 docs/wmforge-移动端UI规范-液态玻璃.md）──
+         桌面端没有 BackdropFilter，玻璃靠「窗口级 Mica/Acrylic + 半透明卡片 +
+         顶部内描边 + 投影」实现；圆角走统一尺度，避免 8/12/16 混用。 -->
+    <SolidColorBrush x:Key="GlassCardBrush" Color="#D9FFFFFF" />
+    <SolidColorBrush x:Key="GlassPanelBrush" Color="#BFFFFFFF" />
+    <SolidColorBrush x:Key="GlassScrimBrush" Color="#8CF3F3F3" />
+    <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#7AFFFFFF" Offset="0" />
+        <GradientStop Color="#26FFFFFF" Offset="0.45" />
+        <GradientStop Color="#14FFFFFF" Offset="1" />
+    </LinearGradientBrush>
+    <DropShadowEffect x:Key="GlassShadow" BlurRadius="28" ShadowDepth="6"
+                      Direction="270" Opacity="0.16" Color="#000000" />
+
+    <!-- 圆角尺度：卡片 16 / 面板 20 / 控件 10 / 输入 8 / 胶囊 999 -->
+    <CornerRadius x:Key="RadiusCard">16</CornerRadius>
+    <CornerRadius x:Key="RadiusPanel">20</CornerRadius>
+    <CornerRadius x:Key="RadiusControl">10</CornerRadius>
+    <CornerRadius x:Key="RadiusInput">8</CornerRadius>
+    <CornerRadius x:Key="RadiusFull">999</CornerRadius>
+
     <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-    <!-- 卡片 -->
+    <!-- 卡片：玻璃面板 -->
     <Style x:Key="Card" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource CardBackgroundBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource CardStrokeBrush}" />
+        <Setter Property="Background" Value="{StaticResource GlassCardBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource GlassRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
         <Setter Property="Padding" Value="20" />
+        <Setter Property="Effect" Value="{StaticResource GlassShadow}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -72,7 +94,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6"
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{StaticResource RadiusControl}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -108,7 +130,7 @@
                     <Border x:Name="Bd" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            CornerRadius="{StaticResource RadiusControl}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -133,7 +155,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Margin="6,2">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="{StaticResource RadiusControl}" Margin="6,2">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
                             <TextBlock x:Name="Ico" FontFamily="{StaticResource IconFont}" FontSize="16"
                                        VerticalAlignment="Center" Margin="0,0,12,0"
@@ -168,7 +190,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Border x:Name="Bd" CornerRadius="4" Background="{TemplateBinding Background}"
+                    <Border x:Name="Bd" CornerRadius="{StaticResource RadiusInput}" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
@@ -195,7 +217,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{StaticResource RadiusInput}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -208,6 +230,42 @@
         </Setter>
     </Style>
 
+    <!-- 自绘窗口按钮（几何图形，不依赖图标字体；圆角 8、悬停高亮） -->
+    <Style x:Key="ChromeButton" TargetType="Button">
+        <Setter Property="Width" Value="46" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                            CornerRadius="{StaticResource RadiusInput}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SubtleHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource DividerBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ChromeCloseButton" TargetType="Button" BasedOn="{StaticResource ChromeButton}">
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="#C42B1C" />
+                <Setter Property="Foreground" Value="White" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
     <Style x:Key="CloseCaptionButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">

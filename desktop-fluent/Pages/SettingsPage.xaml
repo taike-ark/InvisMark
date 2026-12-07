@@ -30,7 +30,7 @@
             <Border Style="{StaticResource Card}" Margin="0,16,0,0">
                 <StackPanel>
                     <TextBlock Text="关于" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Text="隐迹 InvisMark 0.1.0" Style="{StaticResource Body}" />
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Body}" />
                     <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0"
                                Text="Apache-2.0 ｜ DWT + DCT + 扩频 + RS(64,24) ｜ 本地离线，图片不出机器" />
                     <TextBlock x:Name="BackendText" Style="{StaticResource Caption}" Margin="0,8,0,0" Text="后端：—" />

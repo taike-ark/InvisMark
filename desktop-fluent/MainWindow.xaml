@@ -4,65 +4,127 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="隐迹 InvisMark"
         Width="1180" Height="780" MinWidth="960" MinHeight="620"
-        Background="{StaticResource AppBackgroundBrush}"
+        Background="Transparent"
         FontFamily="{StaticResource UiFont}"
         WindowStartupLocation="CenterScreen"
         TextOptions.TextFormattingMode="Display">
 
+    <!-- 液态玻璃：窗口背景交给 DWM（Mica/Acrylic），WPF 内容层保持透明，
+         半透明卡片才能透出系统模糊。GlassFrameThickness=-1 让客户区延伸进非客户区。 -->
     <WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" />
     </WindowChrome.WindowChrome>
 
-    <Border x:Name="RootBorder" Background="{StaticResource AppBackgroundBrush}">
+    <Border x:Name="RootBorder" Background="Transparent">
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="44" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <!-- 自定义标题栏 -->
-            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <Border Width="20" Height="20" CornerRadius="5" Background="{StaticResource AccentBrush}">
-                        <TextBlock Text="&#xE8B9;" FontFamily="{StaticResource IconFont}" FontSize="11"
-                                   Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Text="隐迹 InvisMark" Margin="10,0,0,0" VerticalAlignment="Center"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click" ToolTip="最小化" />
-                    <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="Maximize_Click" ToolTip="最大化" />
-                    <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click" ToolTip="关闭" />
-                </StackPanel>
+            <!-- 背景光斑：给玻璃提供"可折射的内容"，否则半透明卡片看起来是平的 -->
+            <Grid IsHitTestVisible="False">
+                <Ellipse Width="620" Height="620" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-180,-260,0,0">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#3A22D3EE" Offset="0" />
+                            <GradientStop Color="#0022D3EE" Offset="1" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Ellipse Width="560" Height="560" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-200,-160,0">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#33818CF8" Offset="0" />
+                            <GradientStop Color="#00818CF8" Offset="1" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Ellipse Width="720" Height="720" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-420">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#2E34D399" Offset="0" />
+                            <GradientStop Color="#0034D399" Offset="1" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
             </Grid>
 
-            <!-- 主体：左导航 + 内容 -->
-            <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="212" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
+            <!-- 玻璃底雾：任意壁纸下都给文字稳定对比度 -->
+            <Border Background="{StaticResource GlassScrimBrush}" IsHitTestVisible="False" />
 
-                <StackPanel Grid.Column="0" Margin="6,8,6,12">
-                    <RadioButton x:Name="NavHome" Style="{StaticResource NavButton}" Tag="&#xE80F;"
-                                 Content="首页" IsChecked="True" Checked="Nav_Checked" />
-                    <RadioButton x:Name="NavEmbed" Style="{StaticResource NavButton}" Tag="&#xE8B9;"
-                                 Content="嵌入水印" Checked="Nav_Checked" />
-                    <RadioButton x:Name="NavDetect" Style="{StaticResource NavButton}" Tag="&#xE721;"
-                                 Content="检测溯源" Checked="Nav_Checked" />
-                    <RadioButton x:Name="NavBatch" Style="{StaticResource NavButton}" Tag="&#xE8F1;"
-                                 Content="批量处理" Checked="Nav_Checked" />
-                    <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" Tag="&#xE713;"
-                                 Content="设置" Checked="Nav_Checked" Margin="6,24,6,2" />
-                </StackPanel>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="44" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-                <Border Grid.Column="1" Background="{StaticResource CardBackgroundBrush}" CornerRadius="12,0,0,0"
-                        ClipToBounds="True">
-                    <ContentControl x:Name="PageHost" />
-                </Border>
+                <!-- 自定义标题栏（透明，浮在玻璃上） -->
+                <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                        <Border Width="20" Height="20" CornerRadius="{StaticResource RadiusInput}" Background="{StaticResource AccentBrush}">
+                            <TextBlock Text="&#xE8B9;" FontFamily="{StaticResource IconFont}" FontSize="11"
+                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="隐迹 InvisMark" Margin="10,0,0,0" VerticalAlignment="Center"
+                                   FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+
+                    <!-- 窗口按钮：几何图形自绘（不依赖图标字体），右侧留 8px 避开 Win11 圆角 -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Height="32" Margin="0,0,8,0"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="MinButton" Style="{StaticResource ChromeButton}" Click="Minimize_Click" ToolTip="最小化">
+                            <Rectangle Width="10" Height="1" RadiusX="0.5" RadiusY="0.5"
+                                       Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Button>
+                        <Button x:Name="MaxButton" Style="{StaticResource ChromeButton}" Click="Maximize_Click" ToolTip="最大化">
+                            <Rectangle Width="10" Height="10" RadiusX="1.5" RadiusY="1.5" StrokeThickness="1"
+                                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Button>
+                        <Button x:Name="CloseButton" Style="{StaticResource ChromeCloseButton}" Click="Close_Click" ToolTip="关闭">
+                            <Path StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="M 0,0 L 10,10 M 10,0 L 0,10" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 主体：左侧导航浮在背景上，右侧内容是一整块玻璃面板（圆角 20） -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="212" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左侧导航：单独一块玻璃，保证深色壁纸下文字依然可读 -->
+                    <Border Grid.Column="0" Margin="6,8,6,12"
+                            Background="{StaticResource GlassPanelBrush}"
+                            BorderBrush="{StaticResource GlassRimBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource RadiusPanel}"
+                            Effect="{StaticResource GlassShadow}"
+                            SnapsToDevicePixels="True">
+                        <StackPanel Margin="0,8,0,8">
+                            <RadioButton x:Name="NavHome" Style="{StaticResource NavButton}" Tag="&#xE80F;"
+                                         Content="首页" IsChecked="True" Checked="Nav_Checked" />
+                            <RadioButton x:Name="NavEmbed" Style="{StaticResource NavButton}" Tag="&#xE8B9;"
+                                         Content="嵌入水印" Checked="Nav_Checked" />
+                            <RadioButton x:Name="NavDetect" Style="{StaticResource NavButton}" Tag="&#xE721;"
+                                         Content="检测溯源" Checked="Nav_Checked" />
+                            <RadioButton x:Name="NavBatch" Style="{StaticResource NavButton}" Tag="&#xE8F1;"
+                                         Content="批量处理" Checked="Nav_Checked" />
+                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" Tag="&#xE713;"
+                                         Content="设置" Checked="Nav_Checked" Margin="6,24,6,2" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 内容面板：玻璃 + 大圆角 + 内描边（顶部高光） -->
+                    <Border Grid.Column="1" Margin="0,8,12,12"
+                            Background="{StaticResource GlassPanelBrush}"
+                            BorderBrush="{StaticResource GlassRimBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource RadiusPanel}"
+                            Effect="{StaticResource GlassShadow}"
+                            SnapsToDevicePixels="True">
+                        <ContentControl x:Name="PageHost" />
+                    </Border>
+                </Grid>
             </Grid>
         </Grid>
     </Border>

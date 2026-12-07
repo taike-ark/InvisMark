@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -15,6 +15,7 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
+        VersionText.Text = $"隐迹 InvisMark {typeof(SettingsPage).Assembly.GetName().Version?.ToString(3)}";
         DataText.Text = DataDir;
         var backend = MainWindow.Host.Backend;
         BackendText.Text = backend.Available ? $"后端：{backend.CliPath}" : "后端：未找到 InvisMarkCLI.exe";

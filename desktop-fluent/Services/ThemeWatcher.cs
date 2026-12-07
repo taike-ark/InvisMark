@@ -31,8 +31,20 @@ public static class ThemeWatcher
             SetBrush("AccentBrush", "#4CC2FF");
             SetBrush("AccentHoverBrush", "#6AD0FF");
             SetBrush("AccentPressedBrush", "#3AA9E0");
+            // 深色玻璃：更低的白色叠加，靠 DWM 模糊提供层次
+            SetBrush("GlassCardBrush", "#B82B2B2B");
+            SetBrush("GlassPanelBrush", "#B01B1B1B");
+            SetBrush("GlassScrimBrush", "#8C1A1A1A");
+        }
+        else
+        {
+            SetBrush("GlassCardBrush", "#D9FFFFFF");
+            SetBrush("GlassPanelBrush", "#BFFFFFFF");
+            SetBrush("GlassScrimBrush", "#8CF3F3F3");
         }
         ApplyRoundedCorners(window, IsDark);
+        // 窗口级玻璃底板（Mica / Acrylic）：必须在 handle 就绪后调用
+        GlassBackdrop.Apply(window, IsDark);
     }
 
     private static void SetBrush(string key, string hex)
